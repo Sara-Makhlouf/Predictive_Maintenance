@@ -1,0 +1,18 @@
+{
+  "model_name": "SVM",
+  "features": [
+    "type",
+    "air_temperature_k",
+    "process_temperature_k",
+    "rotational_speed_rpm",
+    "torque_nm",
+    "tool_wear_min"
+  ],
+  "target": "machine_failure",
+  "default_threshold": 0.5,
+  "random_state": 42,
+  "test_size": 0.2,
+  "training_rows": 8000,
+  "test_rows": 2000,
+  "note": "Preprocessing and RandomOverSampler are fitted inside the imblearn Pipeline. Oversampling is applied only to training folds."
+}

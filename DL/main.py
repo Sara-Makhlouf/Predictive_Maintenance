@@ -2,6 +2,7 @@
 from pathlib import Path
 import joblib
 import torch
+import json
 
 from Models.mlp import MLP
 from Models.tabnet import create_tabnet_model
@@ -23,6 +24,7 @@ from Evaluation.evaluate_ft_transformer import evaluate_ft_transformer
 
 from Optimization.optimize_threshold_tabnet import optimize_threshold
 from Optimization.optimize_ft_threshold import optimize_ft_threshold
+from Optimization.optimize_mlp_threshold import optimize_mlp_threshold
 
 from Reports.generate_report import (
     generate_mlp_report,
@@ -121,6 +123,8 @@ def main():
         "features": list(X.columns)
     }
 
+    thresholds = {}
+
     print("\n--- MLP Model Creation ---")
 
     model = MLP()
@@ -141,19 +145,6 @@ def main():
         patience=patience
     )
 
-    print("\n--- MLP Validation Evaluation ---")
-
-    threshold = 0.5
-
-    val_results = evaluate_model(
-        model=model,
-        test_loader=val_loader,
-        threshold=threshold
-    )
-
-    for metric, value in val_results.items():
-        print(f"{metric}:\n{value}")
-
     torch.save(
         model.state_dict(),
         save_path / "mlp_model.pth"
@@ -163,6 +154,39 @@ def main():
         history,
         save_path / "mlp_training_history.joblib"
     )
+
+    print("\n--- MLP Default Validation Evaluation ---")
+
+    mlp_default_results = evaluate_model(
+        model=model,
+        test_loader=val_loader,
+        threshold=0.5
+    )
+
+    for metric, value in mlp_default_results.items():
+        print(f"{metric}:\n{value}")
+
+    print("\n--- MLP Threshold Optimization ---")
+
+    mlp_best_threshold, mlp_threshold_results = optimize_mlp_threshold(
+        model=model,
+        val_loader=val_loader
+    )
+
+    thresholds["MLP"] = mlp_best_threshold
+
+    print(f"Best MLP Threshold: {mlp_best_threshold:.2f}")
+
+    print("\n--- MLP Optimized Validation Evaluation ---")
+
+    mlp_optimized_results = evaluate_model(
+        model=model,
+        test_loader=val_loader,
+        threshold=mlp_best_threshold
+    )
+
+    for metric, value in mlp_optimized_results.items():
+        print(f"{metric}:\n{value}")
 
     mlp_training_info = {
         "input_size": 8,
@@ -179,7 +203,9 @@ def main():
 
     generate_mlp_report(
         history=history,
-        metrics=val_results,
+        metrics=mlp_default_results,
+        optimized_metrics=mlp_optimized_results,
+        best_threshold=mlp_best_threshold,
         report_path=reports_path / "MLP_Report.md",
         dataset_info=dataset_info,
         training_info=mlp_training_info
@@ -240,13 +266,15 @@ def main():
 
     print("\n--- TabNet Threshold Optimization ---")
 
-    best_threshold, threshold_results = optimize_threshold(
+    tabnet_best_threshold, tabnet_threshold_results = optimize_threshold(
         model=tabnet_model,
         X_val=val_data,
         y_val=y_val
     )
 
-    print(f"Best Threshold: {best_threshold:.2f}")
+    thresholds["TabNet"] = tabnet_best_threshold
+
+    print(f"Best TabNet Threshold: {tabnet_best_threshold:.2f}")
 
     print("\n--- TabNet Optimized Validation Evaluation ---")
 
@@ -254,7 +282,7 @@ def main():
         model=tabnet_model,
         X=val_data,
         y=y_val,
-        threshold=best_threshold
+        threshold=tabnet_best_threshold
     )
 
     for metric, value in tabnet_optimized_results.items():
@@ -281,7 +309,7 @@ def main():
         history=tabnet_history,
         metrics=tabnet_default_results,
         optimized_metrics=tabnet_optimized_results,
-        best_threshold=best_threshold,
+        best_threshold=tabnet_best_threshold,
         report_path=reports_path / "TabNet_Report.md",
         dataset_info=dataset_info,
         training_info=tabnet_training_info
@@ -344,7 +372,9 @@ def main():
         val_loader=val_loader
     )
 
-    print(f"Best Threshold: {ft_best_threshold:.2f}")
+    thresholds["FT-Transformer"] = ft_best_threshold
+
+    print(f"Best FT-Transformer Threshold: {ft_best_threshold:.2f}")
 
     print("\n--- FT-Transformer Optimized Validation Evaluation ---")
 
@@ -385,6 +415,22 @@ def main():
     print("\nFT-Transformer training and validation completed successfully.")
     print(f"Model saved at: {save_path / 'ft_transformer_model.pth'}")
     print(f"Report saved at: {reports_path / 'FT_Transformer_Report.md'}")
+
+    thresholds_path = save_path / "thresholds.json"
+
+    with open(thresholds_path, "w", encoding="utf-8") as file:
+        json.dump(
+            thresholds,
+            file,
+            indent=4
+        )
+
+    print("\n--- Saved Thresholds ---")
+
+    for model_name, value in thresholds.items():
+        print(f"{model_name}: {value:.2f}")
+
+    print(f"Thresholds saved at: {thresholds_path}")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import torch
 
 from Models.mlp import MLP
 from Models.tabnet import create_tabnet_model
+from Models.ft_transformer import FTTransformer
 
 from Preprocessing.load_data import load_data, inspect_data
 from Preprocessing.feature_selection import feature_selection
@@ -14,15 +15,19 @@ from Preprocessing.transform_data import transform_data, p
 from Training.dataset_loader import create_dataset, create_dataloader
 from Training.train import train_model
 from Training.tabnet_train import train_tabnet
+from Training.ft_transformer_train import train_ft_transformer
 
 from Evaluation.evulate import evaluate_model
 from Evaluation.evaluate_tabnet import evaluate_tabnet
+from Evaluation.evaluate_ft_transformer import evaluate_ft_transformer
 
 from Optimization.optimize_threshold_tabnet import optimize_threshold
+from Optimization.optimize_ft_threshold import optimize_ft_threshold
 
 from Reports.generate_report import (
     generate_mlp_report,
-    generate_tabnet_report
+    generate_tabnet_report,
+    generate_ft_transformer_report
 )
 
 
@@ -285,6 +290,101 @@ def main():
     print("\nTabNet training and validation completed successfully.")
     print(f"Model saved at: {saved_model_path}")
     print(f"Report saved at: {reports_path / 'TabNet_Report.md'}")
+
+    print("\n--- FT-Transformer Model Creation ---")
+
+    ft_model = FTTransformer(
+        n_features=train_data.shape[1],
+        d_token=32,
+        n_heads=4,
+        n_layers=2,
+        d_ffn=64,
+        dropout=0.1
+    )
+
+    print("\n--- FT-Transformer Training ---")
+
+    ft_model, ft_history = train_ft_transformer(
+        model=ft_model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        y_train=y_train,
+        epochs=100,
+        learning_rate=0.001,
+        patience=10
+    )
+
+    print("\n--- FT-Transformer Training Completed ---")
+
+    torch.save(
+        ft_model.state_dict(),
+        save_path / "ft_transformer_model.pth"
+    )
+
+    torch.save(
+        ft_history,
+        save_path / "ft_transformer_history.pt"
+    )
+
+    print("\n--- FT-Transformer Default Validation Evaluation ---")
+
+    ft_default_results = evaluate_ft_transformer(
+        model=ft_model,
+        test_loader=val_loader,
+        threshold=0.5
+    )
+
+    for metric, value in ft_default_results.items():
+        print(f"{metric}:\n{value}")
+
+    print("\n--- FT-Transformer Threshold Optimization ---")
+
+    ft_best_threshold, ft_threshold_results = optimize_ft_threshold(
+        model=ft_model,
+        val_loader=val_loader
+    )
+
+    print(f"Best Threshold: {ft_best_threshold:.2f}")
+
+    print("\n--- FT-Transformer Optimized Validation Evaluation ---")
+
+    ft_optimized_results = evaluate_ft_transformer(
+        model=ft_model,
+        test_loader=val_loader,
+        threshold=ft_best_threshold
+    )
+
+    for metric, value in ft_optimized_results.items():
+        print(f"{metric}:\n{value}")
+
+    ft_training_info = {
+        "model": "FT-Transformer",
+        "n_features": train_data.shape[1],
+        "d_token": 32,
+        "n_heads": 4,
+        "n_layers": 2,
+        "d_ffn": 64,
+        "dropout": 0.1,
+        "optimizer": "Adam",
+        "learning_rate": 0.001,
+        "loss_function": "Weighted BCEWithLogitsLoss",
+        "epochs": len(ft_history["train_loss"]),
+        "patience": 10,
+        "batch_size": batch_size
+    }
+
+    generate_ft_transformer_report(
+        history=ft_history,
+        default_metrics=ft_default_results,
+        optimized_metrics=ft_optimized_results,
+        best_threshold=ft_best_threshold,
+        training_info=ft_training_info,
+        report_path=reports_path / "FT_Transformer_Report.md"
+    )
+
+    print("\nFT-Transformer training and validation completed successfully.")
+    print(f"Model saved at: {save_path / 'ft_transformer_model.pth'}")
+    print(f"Report saved at: {reports_path / 'FT_Transformer_Report.md'}")
 
 
 if __name__ == "__main__":

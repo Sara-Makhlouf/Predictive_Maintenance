@@ -329,3 +329,72 @@ after all model selection decisions are completed.
     print(f"\nTabNet report saved successfully at:\n{report_path}")
 
     return report_path
+
+from pathlib import Path
+
+
+def generate_ft_transformer_report(
+    history,
+    default_metrics,
+    optimized_metrics,
+    best_threshold,
+    training_info,
+    report_path
+):
+
+    report = f"""
+# FT-Transformer Report
+
+## Model Architecture
+
+{training_info}
+
+## Training Results
+
+- Epochs: {len(history['train_loss'])}
+- Best Training Loss: {min(history['train_loss']):.4f}
+- Best Validation Loss: {min(history['val_loss']):.4f}
+
+## Default Threshold Evaluation
+
+- Threshold: {default_metrics['threshold']:.2f}
+- Accuracy: {default_metrics['accuracy']:.4f}
+- Precision: {default_metrics['precision']:.4f}
+- Recall: {default_metrics['recall']:.4f}
+- F1 Score: {default_metrics['f1']:.4f}
+- Specificity: {default_metrics['specificity']:.4f}
+- Average Precision: {default_metrics['average_precision']:.4f}
+- ROC-AUC: {default_metrics['roc_auc']:.4f}
+
+### Confusion Matrix
+
+{default_metrics['confusion_matrix']}
+
+## Optimized Threshold Evaluation
+
+- Best Threshold: {best_threshold:.2f}
+- Accuracy: {optimized_metrics['accuracy']:.4f}
+- Precision: {optimized_metrics['precision']:.4f}
+- Recall: {optimized_metrics['recall']:.4f}
+- F1 Score: {optimized_metrics['f1']:.4f}
+- Specificity: {optimized_metrics['specificity']:.4f}
+- Average Precision: {optimized_metrics['average_precision']:.4f}
+- ROC-AUC: {optimized_metrics['roc_auc']:.4f}
+
+### Confusion Matrix
+
+{optimized_metrics['confusion_matrix']}
+"""
+
+    report_path = Path(report_path)
+    report_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    report_path.write_text(
+        report,
+        encoding="utf-8"
+    )
+
+    return report_path

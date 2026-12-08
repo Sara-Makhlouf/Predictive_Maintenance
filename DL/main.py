@@ -4,6 +4,7 @@ import joblib
 import torch
 
 from Models.mlp import MLP
+from Models.tabnet import create_tabnet_model
 
 from Preprocessing.load_data import load_data, inspect_data
 from Preprocessing.feature_selection import feature_selection
@@ -12,10 +13,17 @@ from Preprocessing.transform_data import transform_data, p
 
 from Training.dataset_loader import create_dataset, create_dataloader
 from Training.train import train_model
+from Training.tabnet_train import train_tabnet
 
 from Evaluation.evulate import evaluate_model
+from Evaluation.evaluate_tabnet import evaluate_tabnet
 
-from Reports.generate_report import generate_mlp_report
+from Optimization.optimize_threshold_tabnet import optimize_threshold
+
+from Reports.generate_report import (
+    generate_mlp_report,
+    generate_tabnet_report
+)
 
 
 def main():
@@ -30,15 +38,14 @@ def main():
     save_path.mkdir(parents=True, exist_ok=True)
     reports_path.mkdir(parents=True, exist_ok=True)
 
-   
+    torch.manual_seed(42)
+
     data_set = load_data(data_path)
 
     inspect_data(data_set)
 
-  
     X, y = feature_selection(data_set)
 
-  
     (
         X_train,
         X_val,
@@ -48,19 +55,16 @@ def main():
         y_test
     ) = split_data(X, y)
 
-   
     train_data, val_data, test_data = transform_data(
         X_train,
         X_val,
         X_test
     )
 
-   
     train_dataset = create_dataset(train_data, y_train)
     val_dataset = create_dataset(val_data, y_val)
     test_dataset = create_dataset(test_data, y_test)
 
-   
     batch_size = 64
 
     train_loader = create_dataloader(
@@ -81,13 +85,11 @@ def main():
         shuffle=False
     )
 
-  
     joblib.dump(
         p,
         save_path / "preprocessing_pipeline.joblib"
     )
 
-   
     print("\n--- Data Results ---")
 
     print("Train:", train_data.shape, y_train.shape)
@@ -106,10 +108,18 @@ def main():
     print("Validation batches:", len(val_loader))
     print("Test batches:", len(test_loader))
 
-  
+    dataset_info = {
+        "train_size": len(train_dataset),
+        "val_size": len(val_dataset),
+        "test_size": len(test_dataset),
+        "input_features": train_data.shape[1],
+        "features": list(X.columns)
+    }
+
+    print("\n--- MLP Model Creation ---")
+
     model = MLP()
 
-  
     epochs = 100
     learning_rate = 0.001
     patience = 10
@@ -126,7 +136,7 @@ def main():
         patience=patience
     )
 
-    print("\n--- Validation Evaluation ---")
+    print("\n--- MLP Validation Evaluation ---")
 
     threshold = 0.5
 
@@ -139,7 +149,6 @@ def main():
     for metric, value in val_results.items():
         print(f"{metric}:\n{value}")
 
- 
     torch.save(
         model.state_dict(),
         save_path / "mlp_model.pth"
@@ -150,15 +159,7 @@ def main():
         save_path / "mlp_training_history.joblib"
     )
 
-    dataset_info = {
-        "train_size": len(train_dataset),
-        "val_size": len(val_dataset),
-        "test_size": len(test_dataset),
-        "input_features": train_data.shape[1],
-        "features": list(X.columns)
-    }
-
-    training_info = {
+    mlp_training_info = {
         "input_size": 8,
         "hidden_size_1": 64,
         "hidden_size_2": 32,
@@ -171,20 +172,119 @@ def main():
         "batch_size": batch_size
     }
 
-  
     generate_mlp_report(
         history=history,
         metrics=val_results,
         report_path=reports_path / "MLP_Report.md",
         dataset_info=dataset_info,
-        training_info=training_info
+        training_info=mlp_training_info
     )
 
     print("\nMLP training and validation completed successfully.")
-
     print(f"Model saved at: {save_path / 'mlp_model.pth'}")
-
     print(f"Report saved at: {reports_path / 'MLP_Report.md'}")
+
+    print("\n--- TabNet Model Creation ---")
+
+    tabnet_model = create_tabnet_model(
+        n_d=16,
+        n_a=16,
+        n_steps=3,
+        input_dim=train_data.shape[1],
+        output_dim=2
+    )
+
+    print("\n--- TabNet Training ---")
+
+    tabnet_model = train_tabnet(
+        model=tabnet_model,
+        X_train=train_data,
+        y_train=y_train,
+        X_val=val_data,
+        y_val=y_val
+    )
+
+    print("\n--- TabNet Training Completed ---")
+
+    tabnet_model_path = save_path / "tabnet_model"
+
+    saved_model_path = tabnet_model.save_model(
+        str(tabnet_model_path)
+    )
+
+    print(f"TabNet model saved at: {saved_model_path}")
+
+    tabnet_history = tabnet_model.history.history
+
+    joblib.dump(
+        tabnet_history,
+        save_path / "tabnet_training_history.joblib"
+    )
+
+    print("\n--- TabNet Default Validation Evaluation ---")
+
+    tabnet_default_results = evaluate_tabnet(
+        model=tabnet_model,
+        X=val_data,
+        y=y_val,
+        threshold=0.5
+    )
+
+    for metric, value in tabnet_default_results.items():
+        print(f"{metric}:\n{value}")
+
+    print("\n--- TabNet Threshold Optimization ---")
+
+    best_threshold, threshold_results = optimize_threshold(
+        model=tabnet_model,
+        X_val=val_data,
+        y_val=y_val
+    )
+
+    print(f"Best Threshold: {best_threshold:.2f}")
+
+    print("\n--- TabNet Optimized Validation Evaluation ---")
+
+    tabnet_optimized_results = evaluate_tabnet(
+        model=tabnet_model,
+        X=val_data,
+        y=y_val,
+        threshold=best_threshold
+    )
+
+    for metric, value in tabnet_optimized_results.items():
+        print(f"{metric}:\n{value}")
+
+    tabnet_training_info = {
+        "model": "TabNetClassifier",
+        "n_d": 16,
+        "n_a": 16,
+        "n_steps": 3,
+        "input_dim": train_data.shape[1],
+        "output_dim": 2,
+        "gamma": 1.5,
+        "seed": 42,
+        "optimizer": "Adam",
+        "max_epochs": 100,
+        "patience": 10,
+        "batch_size": 256,
+        "virtual_batch_size": 128,
+        "evaluation_metric": "AUC"
+    }
+
+    generate_tabnet_report(
+        history=tabnet_history,
+        metrics=tabnet_default_results,
+        optimized_metrics=tabnet_optimized_results,
+        best_threshold=best_threshold,
+        report_path=reports_path / "TabNet_Report.md",
+        dataset_info=dataset_info,
+        training_info=tabnet_training_info
+    )
+
+    print("\nTabNet training and validation completed successfully.")
+    print(f"Model saved at: {saved_model_path}")
+    print(f"Report saved at: {reports_path / 'TabNet_Report.md'}")
 
 
 if __name__ == "__main__":

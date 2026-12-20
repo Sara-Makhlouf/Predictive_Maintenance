@@ -1,0 +1,41 @@
+{
+  "architecture": "SVM probability + sensor features -> MLP",
+  "input_size": 9,
+  "threshold": 0.945,
+  "features": [
+    "Type",
+    "Air temperature [K]",
+    "Process temperature [K]",
+    "Rotational speed [rpm]",
+    "Torque [Nm]",
+    "Tool wear [min]"
+  ],
+  "metrics": {
+    "accuracy": 0.9713333333333334,
+    "precision": 0.5666666666666667,
+    "recall": 0.6666666666666666,
+    "f1": 0.6126126126126126,
+    "pr_auc": 0.682127379500303,
+    "roc_auc": 0.9748305119149108,
+    "confusion_matrix": [
+      [
+        1423,
+        26
+      ],
+      [
+        17,
+        34
+      ]
+    ],
+    "threshold": 0.945,
+    "test_rows": 1500,
+    "train_rows": 7000,
+    "validation_rows": 1500,
+    "input_features": 9,
+    "svm_oof_folds": 5,
+    "best_epoch": 60
+  },
+  "svm_model": "Calibrated SVM pipeline from ML/final_model_results/final_model.joblib",
+  "training_method": "5-fold out-of-fold SVM probabilities for MLP training",
+  "random_state": 42
+}
